@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sand Art Sort — Puzzle Pasir</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; overscroll-behavior:none; }
+  body {
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:linear-gradient(160deg,#f7ecd9 0%,#f3d9b8 50%,#eec9a0 100%);
+    color:#5a4632; display:flex; flex-direction:column; align-items:center;
+    min-height:100dvh; touch-action:manipulation; user-select:none; -webkit-user-select:none;
+  }
+  header { width:100%; max-width:520px; padding:10px 14px 4px; display:flex; align-items:center; justify-content:space-between; }
+  .brand { font-weight:800; font-size:17px; letter-spacing:.3px; color:#8a5a2b; }
+  .brand span { color:#e8a33d; }
+  .hud { display:flex; gap:10px; font-size:13px; font-weight:700; }
+  .hud b { color:#b96b1f; }
+  .bar { width:100%; max-width:520px; padding:6px 14px; }
+  .track { height:10px; border-radius:6px; background:rgba(138,90,43,.18); overflow:hidden; }
+  .fill { height:100%; width:0%; border-radius:6px; background:linear-gradient(90deg,#f2b134,#e2703a); transition:width .25s; }
+  #wrap { width:100%; max-width:520px; padding:8px 14px 0; flex:0 0 auto; }
+  #board { width:100%; display:block; border-radius:16px; box-shadow:0 6px 24px rgba(120,80,30,.25); background:#fff8ee; }
+  .btns { width:100%; max-width:520px; display:flex; gap:10px; padding:12px 14px 6px; }
+  button.ui {
+    flex:1; border:none; border-radius:14px; padding:13px 0; font-size:15px; font-weight:800;
+    background:#fff; color:#8a5a2b; box-shadow:0 3px 10px rgba(120,80,30,.18); cursor:pointer;
+  }
+  button.ui:active { transform:scale(.97); }
+  button.ui.primary { background:linear-gradient(180deg,#f5b93e,#e68a2e); color:#fff; }
+  footer { padding:4px 0 16px; font-size:11px; color:#a58a68; }
+  /* overlays */
+  .overlay { position:fixed; inset:0; background:rgba(60,40,15,.45); display:flex; align-items:center; justify-content:center; z-index:10; }
+  .card { background:#fffaf1; border-radius:22px; padding:26px 24px; width:min(88vw,360px); text-align:center; box-shadow:0 10px 40px rgba(0,0,0,.35); }
+  .card h1 { font-size:26px; color:#8a5a2b; margin-bottom:6px; }
+  .card p { font-size:14px; color:#7a6248; line-height:1.5; margin-bottom:14px; }
+  .card .big { font-size:30px; margin-bottom:6px; }
+  .stats { display:flex; justify-content:center; gap:18px; margin-bottom:16px; font-size:14px; }
+  .stats b { color:#b96b1f; }
+  .hidden { display:none; }
+  .confetti { position:fixed; top:-12px; font-size:18px; z-index:20; pointer-events:none; animation:fall 2.6s linear forwards; }
+  @keyframes fall { to { transform:translateY(105vh) rotate(720deg); opacity:.9; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Sand <span>Art</span> Sort</div>
+  <div class="hud">Lv <b id="hLv">1</b> · <b id="hMoves">0</b> langkah · <b id="hTime">0:00</b></div>
+</header>
+<div class="bar"><div class="track"><div class="fill" id="fill"></div></div></div>
+<div id="wrap"><canvas id="board"></canvas></div>
+<div class="btns">
+  <button class="ui" id="bPeek">Lihat Gambar</button>
+  <button class="ui primary" id="bShuffle">Acak Ulang</button>
+</div>
+<footer>geser keping ke keping lain untuk menukar · keping pas di tempatnya terkunci</footer>
+
+<div class="overlay hidden" id="ovStart">
+  <div class="card">
+    <div class="big">🏖️</div>
+    <h1>Sand Art Sort</h1>
+    <p>Susun keping pasir warna-warni sampai gambarnya utuh. Geser keping ke keping lain buat menukar posisi. Tiap level makin ramai!</p>
+    <button class="ui primary" id="bStart">Mulai Main</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ovWin">
+  <div class="card">
+    <div class="big" id="winEmoji">🎉</div>
+    <h1 id="winTitle">Kebagian rapi!</h1>
+    <div class="stats"><div><b id="wMoves">0</b><br>langkah</div><div><b id="wTime">0:00</b><br>waktu</div><div><b id="wBest">—</b><br>rekor</div></div>
+    <button class="ui primary" id="bNext">Level Berikutnya</button>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+// ---------- utils ----------
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+var $=function(id){return document.getElementById(id);};
+var board=$('board'), ctx=board.getContext('2d');
+var scene=document.createElement('canvas'), sctx=scene.getContext('2d');
+var DPR=Math.min(window.devicePixelRatio||1,2);
+
+// ---------- palettes (sand-art vibes) ----------
+var PALETTES=[
+  ['#f6e7c8','#e8b64c','#e2703a','#4fb3a9','#7a4e8f'],   // sunset waves
+  ['#fdf3dc','#f7c873','#f0955f','#c96a4a','#8f4e63'],   // desert dune
+  ['#f2ead9','#a8c98f','#5f9e8f','#f2b134','#e2703a'],   // tropical lagoon
+  ['#fbe8dd','#f4a6a0','#ef7b93','#b08bc9','#6d5ba6'],   // candy dusk
+  ['#f8f0da','#ffd66b','#7ec4cf','#3f8f8f','#2f5d62']    // sea & sun
+];
+
+// ---------- scene painter ----------
+function drawScene(seed){
+  var rnd=mulberry32(seed);
+  var P=PALETTES[Math.floor(rnd()*PALETTES.length)];
+  var w=scene.width,h=scene.height;
+  sctx.setTransform(1,0,0,1,0,0);
+  sctx.clearRect(0,0,w,h);
+  // sky top
+  sctx.fillStyle=P[0]; sctx.fillRect(0,0,w,h);
+  // sun
+  var sx=w*(0.2+rnd()*0.6), sy=h*(0.12+rnd()*0.16), sr=w*(0.09+rnd()*0.07);
+  sctx.fillStyle=P[1];
+  sctx.beginPath(); sctx.arc(sx,sy,sr,0,Math.PI*2); sctx.fill();
+  // sun rays
+  sctx.strokeStyle=P[1]; sctx.lineWidth=w*0.012; sctx.lineCap='round';
+  for(var r=0;r<12;r++){
+    var a=r*Math.PI/6+rnd()*0.2;
+    sctx.beginPath();
+    sctx.moveTo(sx+Math.cos(a)*sr*1.25, sy+Math.sin(a)*sr*1.25);
+    sctx.lineTo(sx+Math.cos(a)*sr*1.6, sy+Math.sin(a)*sr*1.6);
+    sctx.stroke();
+  }
+  // layered wavy bands from bottom
+  var bands=4+Math.floor(rnd()*2);
+  for(var i=0;i<bands;i++){
+    var col=P[2+(i%(P.length-2))];
+    var base=h-(i+1)*(h*0.72/bands);
+    var amp=h*(0.03+rnd()*0.05), ph=rnd()*Math.PI*2, fr=1+Math.floor(rnd()*3);
+    sctx.fillStyle=col;
+    sctx.beginPath();
+    sctx.moveTo(0,h);
+    for(var x=0;x<=w;x+=w/60){
+      var y=base+Math.sin(x/w*Math.PI*fr*2+ph)*amp;
+      sctx.lineTo(x,y);
+    }
+    sctx.lineTo(w,h); sctx.closePath(); sctx.fill();
+  }
+  // spirals / dots decoration
+  var decos=2+Math.floor(rnd()*3);
+  for(var d=0;d<decos;d++){
+    var cx=w*rnd(), cy=h*(0.35+rnd()*0.55), rad=w*(0.03+rnd()*0.05);
+    sctx.strokeStyle=P[Math.floor(rnd()*P.length)];
+    sctx.lineWidth=w*0.012; sctx.lineCap='round';
+    sctx.beginPath();
+    for(var t=0;t<Math.PI*6;t+=0.15){
+      var rr=rad*t/(Math.PI*6);
+      var px=cx+Math.cos(t)*rr, py=cy+Math.sin(t)*rr;
+      if(t===0) sctx.moveTo(px,py); else sctx.lineTo(px,py);
+    }
+    sctx.stroke();
+  }
+  // sand grain noise
+  var grains=1800;
+  for(var g=0;g<grains;g++){
+    var gx=rnd()*w, gy=rnd()*h, gs=rnd()*w*0.004+0.6;
+    sctx.globalAlpha=0.05+rnd()*0.1;
+    sctx.fillStyle=rnd()>0.5?'#ffffff':'#5a4632';
+    sctx.beginPath(); sctx.arc(gx,gy,gs,0,Math.PI*2); sctx.fill();
+  }
+  sctx.globalAlpha=1;
+}
+
+// ---------- game state ----------
+var N=3, tiles=[], grid=[], level=1, moves=0, t0=0, timerId=null, playing=false;
+var picked=-1, drag=null, LOCKED_ANIM=0;
+var boardCss=0, tileCss=0, gapCss=0, padCss=0;
+
+function gridN(){ return Math.min(3+Math.floor((level-1)/2), 6); }
+
+function newLevel(){
+  N=gridN();
+  drawScene(1000+level*77);
+  var total=N*N;
+  tiles=[]; grid=[];
+  for(var i=0;i<total;i++){ tiles.push(i); grid.push(i); } // grid[slot]=tileIdx
+  // shuffle: random permutation, ensure not solved
+  do{
+    for(var k=total-1;k>0;k--){ var j=Math.floor(Math.random()*(k+1)); var tmp=tiles[k]; tiles[k]=tiles[j]; tiles[j]=tmp; }
+  } while(tiles.every(function(t,i){return t===i;}));
+  rebuildGrid();
+  moves=0; updHud();
+  resize();
+}
+
+function rebuildGrid(){
+  grid=new Array(N*N);
+  for(var s=0;s<N*N;s++) grid[s]=tiles[s];
+}
+function syncTiles(){ for(var s=0;s<N*N;s++) tiles[s]=grid[s]; }
+function lockedAt(s){ return grid[s]===s; }
+function lockedCount(){ var c=0; for(var s=0;s<N*N;s++) if(lockedAt(s)) c++; return c; }
+
+// ---------- layout ----------
+function resize(){
+  var wrap=$('wrap');
+  var cssW=wrap.clientWidth;
+  boardCss=cssW;
+  padCss=Math.round(cssW*0.02);
+  gapCss=Math.max(2,Math.round(cssW*0.012));
+  tileCss=Math.floor((cssW-padCss*2-gapCss*(N-1))/N);
+  var cssBoard=tileCss*N+gapCss*(N-1)+padCss*2;
+  board.style.height=cssBoard+'px';
+  board.width=Math.round(cssBoard*DPR);
+  board.height=Math.round(cssBoard*DPR);
+  scene.width=board.width; scene.height=board.height;
+  if(playing) drawScene(1000+level*77); // re-render at new res
+  render();
+}
+window.addEventListener('resize',function(){ resize(); });
+
+// ---------- rendering ----------
+function slotXY(s){
+  var col=s%N,row=Math.floor(s/N);
+  return [padCss+col*(tileCss+gapCss), padCss+row*(tileCss+gapCss)];
+}
+function roundRect(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath();
+}
+function drawTile(c,tileIdx,x,y,size,alpha){
+  var sx=(tileIdx%N)*(scene.width/N), sy=Math.floor(tileIdx/N)*(scene.height/N);
+  c.globalAlpha=alpha==null?1:alpha;
+  c.save();
+  roundRect(c,x,y,size,size,Math.max(4,size*0.08));
+  c.clip();
+  c.drawImage(scene,sx,sy,scene.width/N,scene.height/N,x,y,size,size);
+  c.restore();
+  c.globalAlpha=1;
+}
+var peeking=false;
+function render(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,boardCss,boardCss);
+  // full scene behind while peeking
+  if(peeking){ drawTile(ctx,0,0,boardCss,boardCss,1); return; }
+  for(var s=0;s<N*N;s++){
+    var xy=slotXY(s);
+    var t=grid[s];
+    var lift = (drag && drag.from===s)?0.06:0;
+    var sc = 1 - (drag && drag.from===s ? 0.05 : 0);
+    var size=tileCss*sc, off=(tileCss-size)/2;
+    drawTile(ctx,t,xy[0]+off,xy[1]+off-lift*tileCss,size);
+    if(lockedAt(s)){
+      ctx.save();
+      roundRect(ctx,xy[0],xy[1],tileCss,tileCss,Math.max(4,tileCss*0.08));
+      ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=3; ctx.stroke();
+      ctx.restore();
+    }
+    if(picked===s){
+      ctx.save();
+      roundRect(ctx,xy[0],xy[1],tileCss,tileCss,Math.max(4,tileCss*0.08));
+      ctx.strokeStyle='#e68a2e'; ctx.lineWidth=4; ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if(drag){
+    drawTile(ctx,grid[drag.from],drag.x-tileCss/2,drag.y-tileCss/2,tileCss,0.95);
+  }
+  // progress bar
+  $('fill').style.width=(lockedCount()/(N*N)*100)+'%';
+}
+
+// ---------- interaction ----------
+function slotAt(px,py){
+  var col=Math.floor((px-padCss)/(tileCss+gapCss));
+  var row=Math.floor((py-padCss)/(tileCss+gapCss));
+  if(col<0||row<0||col>=N||row>=N) return -1;
+  var s=row*N+col;
+  var xy=slotXY(s);
+  if(px<xy[0]||px>xy[0]+tileCss||py<xy[1]||py>xy[1]+tileCss) return -1;
+  return s;
+}
+function pos(e){
+  var r=board.getBoundingClientRect();
+  return [e.clientX-r.left, e.clientY-r.top];
+}
+board.addEventListener('pointerdown',function(e){
+  if(!playing) return;
+  var p=pos(e), s=slotAt(p[0],p[1]);
+  if(s<0||lockedAt(s)) return;
+  picked=s; drag={from:s,x:p[0],y:p[1]};
+  board.setPointerCapture(e.pointerId);
+  render(); beep(660,0.03);
+});
+board.addEventListener('pointermove',function(e){
+  if(!drag) return;
+  var p=pos(e); drag.x=p[0]; drag.y=p[1]; render();
+});
+board.addEventListener('pointerup',function(e){
+  if(!drag) return;
+  var p=pos(e), target=slotAt(p[0],p[1]);
+  var from=drag.from; drag=null;
+  if(target>=0 && target!==from && !lockedAt(target)){
+    var a=grid[from]; grid[from]=grid[target]; grid[target]=a;
+    moves++; updHud();
+    // lock check with little pop
+    var justLocked = lockedAt(from)||lockedAt(target);
+    beep(justLocked?880:520,0.05);
+  }
+  picked=-1;
+  render();
+  if(lockedCount()===N*N) win();
+});
+board.addEventListener('pointercancel',function(){ drag=null; picked=-1; render(); });
+
+// ---------- audio ----------
+var AC=null, muted=false;
+function beep(freq,dur){
+  if(muted) return;
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    var o=AC.createOscillator(), g=AC.createGain();
+    o.type='triangle'; o.frequency.value=freq;
+    g.gain.setValueAtTime(0.12,AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+dur);
+    o.connect(g); g.connect(AC.destination);
+    o.start(); o.stop(AC.currentTime+dur);
+  }catch(err){}
+}
+
+// ---------- hud / flow ----------
+function fmt(sec){ var m=Math.floor(sec/60), s=sec%60; return m+':'+(s<10?'0':'')+s; }
+function elapsed(){ return Math.floor((Date.now()-t0)/1000); }
+function updHud(){
+  $('hLv').textContent=level; $('hMoves').textContent=moves;
+  $('hTime').textContent=fmt(elapsed());
+}
+setInterval(function(){ if(playing) $('hTime').textContent=fmt(elapsed()); },500);
+
+function win(){
+  playing=false; clearInterval(timerId);
+  var t=elapsed();
+  var key='sas-best-'+N;
+  var best=parseInt(localStorage.getItem(key)||'0',10);
+  var isBest=!best||t<best;
+  if(isBest) localStorage.setItem(key,String(t));
+  $('wMoves').textContent=moves; $('wTime').textContent=fmt(t);
+  $('wBest').textContent=fmt(isBest?t:best)+(isBest?' ★':'');
+  $('winTitle').textContent=isBest?'Rekor baru!':'Kebagian rapi!';
+  $('ovWin').classList.remove('hidden');
+  beep(660,.1); setTimeout(function(){beep(880,.1);},120); setTimeout(function(){beep(1100,.15);},240);
+  for(var i=0;i<24;i++){
+    var c=document.createElement('div');
+    c.className='confetti'; c.textContent=['🎊','✨','🟡','🟠','🟢','🟣'][i%6];
+    c.style.left=(Math.random()*100)+'vw';
+    c.style.animationDelay=(Math.random()*0.8)+'s';
+    document.body.appendChild(c);
+    setTimeout(function(el){return function(){el.remove();};}(c),3600);
+  }
+}
+$('bNext').addEventListener('click',function(){
+  $('ovWin').classList.add('hidden');
+  level++; newLevel(); startTimer();
+});
+$('bStart').addEventListener('click',function(){
+  $('ovStart').classList.add('hidden');
+  level=1; newLevel(); startTimer();
+});
+$('bShuffle').addEventListener('click',function(){
+  if(!playing) return;
+  newLevel(); startTimer();
+});
+var peekBtn=$('bPeek');
+function peekOn(){ if(playing){ peeking=true; render(); } }
+function peekOff(){ if(peeking){ peeking=false; render(); } }
+peekBtn.addEventListener('pointerdown',peekOn);
+peekBtn.addEventListener('pointerup',peekOff);
+peekBtn.addEventListener('pointerleave',peekOff);
+
+function startTimer(){ t0=Date.now(); playing=true; if(timerId) clearInterval(timerId); timerId=setInterval(updHud,1000); }
+
+// init
+resize();
+newLevel(); playing=false;
+})();
+</script>
+</body>
+</html>
