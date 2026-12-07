@@ -57,7 +57,7 @@
 </div>
 <footer>geser keping ke keping lain untuk menukar · keping pas di tempatnya terkunci</footer>
 
-<div class="overlay hidden" id="ovStart">
+<div class="overlay" id="ovStart">
   <div class="card">
     <div class="big">🏖️</div>
     <h1>Sand Art Sort</h1>
@@ -158,7 +158,7 @@ function drawScene(seed){
 // ---------- game state ----------
 var N=3, tiles=[], grid=[], level=1, moves=0, t0=0, timerId=null, playing=false;
 var picked=-1, drag=null, LOCKED_ANIM=0;
-var boardCss=0, tileCss=0, gapCss=0, padCss=0;
+var boardCss=0, tileCss=0, gapCss=0, padCss=0, sceneDirty=true;
 
 function gridN(){ return Math.min(3+Math.floor((level-1)/2), 6); }
 
@@ -173,8 +173,10 @@ function newLevel(){
     for(var k=total-1;k>0;k--){ var j=Math.floor(Math.random()*(k+1)); var tmp=tiles[k]; tiles[k]=tiles[j]; tiles[j]=tmp; }
   } while(tiles.every(function(t,i){return t===i;}));
   rebuildGrid();
-  moves=0; updHud();
+  moves=0;
   resize();
+  drawScene(1000+level*77); sceneDirty=false;
+  updHud();
 }
 
 function rebuildGrid(){
@@ -197,8 +199,7 @@ function resize(){
   board.style.height=cssBoard+'px';
   board.width=Math.round(cssBoard*DPR);
   board.height=Math.round(cssBoard*DPR);
-  scene.width=board.width; scene.height=board.height;
-  if(playing) drawScene(1000+level*77); // re-render at new res
+  if(scene.width!==board.width){ scene.width=board.width; scene.height=board.height; sceneDirty=true; }
   render();
 }
 window.addEventListener('resize',function(){ resize(); });
@@ -225,6 +226,7 @@ function drawTile(c,tileIdx,x,y,size,alpha){
 }
 var peeking=false;
 function render(){
+  if(sceneDirty && scene.width){ drawScene(1000+level*77); sceneDirty=false; }
   ctx.setTransform(DPR,0,0,DPR,0,0);
   ctx.clearRect(0,0,boardCss,boardCss);
   // full scene behind while peeking
@@ -275,7 +277,7 @@ board.addEventListener('pointerdown',function(e){
   var p=pos(e), s=slotAt(p[0],p[1]);
   if(s<0||lockedAt(s)) return;
   picked=s; drag={from:s,x:p[0],y:p[1]};
-  board.setPointerCapture(e.pointerId);
+  try{board.setPointerCapture(e.pointerId);}catch(err){}
   render(); beep(660,0.03);
 });
 board.addEventListener('pointermove',function(e){
@@ -316,7 +318,7 @@ function beep(freq,dur){
 
 // ---------- hud / flow ----------
 function fmt(sec){ var m=Math.floor(sec/60), s=sec%60; return m+':'+(s<10?'0':'')+s; }
-function elapsed(){ return Math.floor((Date.now()-t0)/1000); }
+function elapsed(){ return t0?Math.floor((Date.now()-t0)/1000):0; }
 function updHud(){
   $('hLv').textContent=level; $('hMoves').textContent=moves;
   $('hTime').textContent=fmt(elapsed());
